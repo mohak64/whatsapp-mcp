@@ -25,6 +25,10 @@ import (
 func Build(mgr *wa.Manager) *mcp.Server {
 	s := mcp.NewServer(&mcp.Implementation{Name: "whatsapp-mcp", Version: "2.0.0-whatsmeow"}, nil)
 
+	// Added first so it runs closest to the tools: neither the caller nor the
+	// log below ever sees an unmasked result.
+	s.AddReceivingMiddleware(redactResults)
+
 	// Without this, a failing tool is invisible server-side: the error travels
 	// back inside the result and never reaches the log.
 	s.AddReceivingMiddleware(logToolFailures)
@@ -134,8 +138,11 @@ func Build(mgr *wa.Manager) *mcp.Server {
 		return done(newReceiptView("Histórico solicitado ao celular", plural(n, "mensagem anterior", "mensagens anteriores"), mgr.ChatName(ctx, a, in.RemoteJID), nil), nil)
 	})
 
-	mcp.AddTool(s, withUI(&mcp.Tool{Name: "whatsapp_download_media", Description: "Download the media of a stored message (image, audio/voice note, video, document, or sticker) by its message id (from find_messages). Returns base64 data plus mimetype and a suggested filename. Only messages received or sent after media support was enabled carry downloadable media."}),
+	mcp.AddTool(s, withUI(&mcp.Tool{Name: "whatsapp_download_media", Description: "Off unless the server owner set WA_ALLOW_MEDIA_DOWNLOAD=true. Download the media of a stored message (image, audio/voice note, video, document, or sticker) by its message id (from find_messages). Returns base64 data plus mimetype and a suggested filename. Only messages received or sent after media support was enabled carry downloadable media."}),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in downloadMediaArgs) (*mcp.CallToolResult, any, error) {
+			if !mediaDownloadAllowed() {
+				return done(nil, errMediaBlocked)
+			}
 			data, mime, name, err := mgr.DownloadMedia(ctx, acct(ctx), in.ID)
 			if err != nil {
 				return done(nil, err)
